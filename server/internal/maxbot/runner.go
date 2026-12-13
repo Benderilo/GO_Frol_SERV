@@ -34,8 +34,15 @@ func New(cfg *config.Config, st *store.Store) *Service {
 	}
 	client := NewClient(cfg.MaxAPI, cfg.MaxToken)
 	var ai brain
-	if cfg.AIURL != "" {
-		ai = newOllama(cfg.AIURL, cfg.AIKey, cfg.AIModel, cfg.AITimeout)
+	switch cfg.AIProvider {
+	case "zai":
+		if cfg.ZAIKey != "" {
+			ai = newZai("https://api.z.ai/api/paas/v4", cfg.ZAIKey, "glm-5.3-flash", cfg.AITimeout)
+		}
+	default: // ollama — свой сервер или ollama.com
+		if cfg.AIURL != "" {
+			ai = newOllama(cfg.AIURL, cfg.AIKey, cfg.AIModel, cfg.AITimeout)
+		}
 	}
 	s := &Service{
 		Bot:    newBot(st, client, ai),

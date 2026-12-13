@@ -31,6 +31,9 @@ type AIProviderSettings struct {
 	URL    string `json:"url"`
 }
 
+// DefaultBotSettings — настройки по умолчанию (до первого сохранения из приложения).
+func DefaultBotSettings() BotSettings { return defaultBotSettings() }
+
 func defaultBotSettings() BotSettings {
 	return BotSettings{
 		AIEnabled:        true,
@@ -43,7 +46,7 @@ func defaultBotSettings() BotSettings {
 }
 
 func (s *Store) BotSettings(ctx context.Context) (BotSettings, error) {
-	out := defaultBotSettings()
+	out := DefaultBotSettings()
 	var providers string
 	err := s.db.QueryRowContext(ctx,
 		`SELECT ai_enabled, name, greeting, ai_style, groups_enabled, reminders_enabled,

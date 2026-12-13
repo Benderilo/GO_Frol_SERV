@@ -78,6 +78,16 @@ type crm interface {
 	MarkReminded(ctx context.Context, sendID int64) error
 	ClientByPhone(ctx context.Context, phone string) (store.Client, error)
 	CreateStaffRecipient(ctx context.Context, maxUserID int64, name string) (store.StaffRecipient, error)
+	BotSettings(ctx context.Context) (store.BotSettings, error)
+}
+
+// botSettings читает настройки бота из базы; при ошибке — значения по умолчанию.
+func (b *Bot) botSettings(ctx context.Context) store.BotSettings {
+	s, err := b.crm.BotSettings(ctx)
+	if err != nil {
+		return store.DefaultBotSettings()
+	}
+	return s
 }
 
 // messenger — то, что боту нужно от MAX.
@@ -512,8 +522,17 @@ func (b *Bot) talk(ctx context.Context, d *store.MaxDialog, text string) error {
 
 func (b *Bot) systemPrompt(ctx context.Context, d *store.MaxDialog) string {
 	site, _ := b.crm.SiteContent(ctx)
+	st := b.botSettings(ctx)
+	name := strings.TrimSpace(st.Name)
+	if name == "" {
+		name = "Олег"
+	}
+	style := ""
+	if s := strings.TrimSpace(st.AIStyle); s != "" {
+		style = "\nСтиль общения: " + s
+	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, `Тебя зовут Олег, ты вежливый помощник компании «%s» (%s) в мессенджере MAX. Город: %s.
+	fmt.Fprintf(&sb, `Тебя зовут %s, ты вежливый помощник компании «%s» (%s) в мессенджере MAX. Город: %s.%s
 Твоя задача — принять заявку на выезд мастера. Можешь коротко поддержать разговор на любую тему,
 ответить на вопрос об услугах, но каждый ответ мягко возвращай к заявке.
 
@@ -531,7 +550,7 @@ func (b *Bot) systemPrompt(ctx context.Context, d *store.MaxDialog) string {
 - phone, address — только если клиент сам их написал в последнем сообщении, иначе "";
 - problem — суть беды кратко своими словами, если клиент о ней рассказал, иначе "";
 - wants_order — true, если клиенту нужен мастер или услуга.
-`, site.SiteName, site.Tagline, orDefault(site.Contacts.City, "Балаково"))
+`, name, site.SiteName, site.Tagline, orDefault(site.Contacts.City, "Балаково"), style)
 
 	sb.WriteString("\nУслуги и цены:\n" + extraServices)
 	for _, s := range site.Services {
@@ -555,8 +574,12 @@ func (b *Bot) systemPrompt(ctx context.Context, d *store.MaxDialog) string {
 
 func (b *Bot) greet(ctx context.Context, d *store.MaxDialog) {
 	site, _ := b.crm.SiteContent(ctx)
-	hello := "Здравствуйте!"
-	if d.Name != "" {
+	st := b.botSettings(ctx)
+	hello := strings.TrimSpace(st.Greeting)
+	if hello == "" {
+		hello = "Здравствуйте!"
+	}
+	if d.Name != "" && strings.TrimSpace(st.Greeting) == "" {
 		hello = "Здравствуйте, " + d.Name + "!"
 	}
 	text := fmt.Sprintf("%s Это «%s» — %s.\n\nПомогу оставить заявку: мастер перезвонит, уточнит детали и приедет. "+
