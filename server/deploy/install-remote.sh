@@ -59,6 +59,8 @@ set_env FROLOV_MAX_TOKEN "${MAX_TOKEN:-}"
 set_env FROLOV_AI_URL "${AI_URL:-}"
 set_env FROLOV_AI_KEY "${AI_KEY:-}"
 set_env FROLOV_AI_MODEL "${AI_MODEL:-}"
+set_env FROLOV_AI_PROVIDER "${AI_PROVIDER:-}"
+set_env FROLOV_ZAI_KEY "${ZAI_KEY:-}"
 grep -q '^FROLOV_MAX_TOKEN=' "$ENV_FILE" && echo "==> Бот MAX включён" || true
 grep -q '^FROLOV_AI_URL=' "$ENV_FILE" && echo "==> ИИ для бота подключён" || echo "==> ИИ не подключён: бот работает кнопками"
 

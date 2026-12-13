@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Benderilo/GO_Frol_SERV/internal/store"
@@ -76,6 +77,7 @@ type crm interface {
 	DueReminders(ctx context.Context, before string) ([]store.DocumentSend, error)
 	MarkReminded(ctx context.Context, sendID int64) error
 	ClientByPhone(ctx context.Context, phone string) (store.Client, error)
+	CreateStaffRecipient(ctx context.Context, maxUserID int64, name string) (store.StaffRecipient, error)
 }
 
 // messenger — то, что боту нужно от MAX.
@@ -105,6 +107,7 @@ type Bot struct {
 	// какое-то время работаем на кнопках, не дёргая его.
 	aiMu        sync.Mutex
 	aiDownUntil time.Time
+	aiWorks     int32 // 1 — последний ответ модели был успешным
 
 	// Групповые чаты: кто бот, кому и когда уже отвечали, какие чаты видели.
 	groupMu sync.Mutex
@@ -113,6 +116,9 @@ type Bot struct {
 	chats   map[int64]bool
 
 	now func() time.Time
+
+	// staff — коды входа сотрудников, выданные приложением. nil — приём кодов выключен.
+	staff StaffResolver
 }
 
 func newBot(c crm, out messenger, ai brain) *Bot {
@@ -308,6 +314,11 @@ func (b *Bot) onCallback(ctx context.Context, d *store.MaxDialog, cb *Callback, 
 // ----------------------------- Сообщения -----------------------------------
 
 func (b *Bot) onMessage(ctx context.Context, d *store.MaxDialog, body MessageBody) {
+	// Код входа сотрудника: короткая строка. Проверяем до всего прочего —
+	// иначе ИИ ответил бы на него как на вопрос.
+	if b.tryStaffCode(ctx, d.UserID, body.Text) {
+		return
+	}
 	// Контакт и геопозиция приходят вложениями — это ответы на кнопки,
 	// ИИ тут не нужен.
 	for _, a := range body.Attachments {
@@ -459,6 +470,7 @@ func (b *Bot) aiFailed() {
 	b.aiMu.Lock()
 	b.aiDownUntil = b.now().Add(3 * time.Minute)
 	b.aiMu.Unlock()
+	atomic.StoreInt32(&b.aiWorks, 0)
 }
 
 // talk отдаёт реплику ИИ, забирает из ответа поля заявки и ставит под
@@ -467,8 +479,10 @@ func (b *Bot) talk(ctx context.Context, d *store.MaxDialog, text string) error {
 	history := append(append([]store.ChatTurn{}, d.History...), store.ChatTurn{Role: "user", Text: clip(text, 1000)})
 	r, err := b.ai.Think(ctx, b.systemPrompt(ctx, d), history)
 	if err != nil {
+		atomic.StoreInt32(&b.aiWorks, 0)
 		return err
 	}
+	atomic.StoreInt32(&b.aiWorks, 1)
 
 	if p := normalizePhone(r.Phone); p != "" && p != d.Phone {
 		d.Phone, d.PhoneVerified = p, false

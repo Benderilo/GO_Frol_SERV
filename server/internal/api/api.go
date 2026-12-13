@@ -28,8 +28,10 @@ type API struct {
 	media   *media.Storage
 	limiter *rateLimiter
 	stop    chan struct{}
-	maxBot  *maxbot.Service // nil — бот в MAX не настроен
-	pdf     *pdf.Renderer   // nil — печатать в PDF нечем
+	maxBot     *maxbot.Service // nil — бот в MAX не настроен
+	pdf        *pdf.Renderer   // nil — печатать в PDF нечем
+	staffCodes *staffCodeStore
+	errors     *errorLog
 }
 
 func New(cfg *config.Config, st *store.Store, version string) (*API, error) {
@@ -60,8 +62,10 @@ func New(cfg *config.Config, st *store.Store, version string) (*API, error) {
 		favicon: favicon,
 		media:   storage,
 		limiter: newRateLimiter(20, time.Minute),
-		stop:    make(chan struct{}),
-		pdf:     pdf.New(cfg.Chrome),
+		stop:       make(chan struct{}),
+		pdf:        pdf.New(cfg.Chrome),
+		staffCodes: newStaffCodeStore(),
+		errors:     newErrorLog(),
 	}
 	go a.limiter.cleanup(5*time.Minute, a.stop)
 	return a, nil
@@ -70,6 +74,10 @@ func New(cfg *config.Config, st *store.Store, version string) (*API, error) {
 // SetMaxBot подключает бота MAX: приём событий и уведомления клиентов.
 func (a *API) SetMaxBot(bot *maxbot.Service) {
 	a.maxBot = bot
+	if bot != nil {
+		// Коды входа сотрудников выдаёт приложение через HTTP — бот берёт их отсюда.
+		bot.SetStaffResolver(a)
+	}
 	// Акт сверки по запросу клиента собирает API: бот не верстает документы.
 	if bot != nil && a.pdf != nil {
 		bot.SetReconciler(a.makeReconciliation)
@@ -133,6 +141,28 @@ func (a *API) Handler() http.Handler {
 	admin.HandleFunc("POST /api/v1/admin/site/reset", a.handleResetSite)
 	admin.HandleFunc("GET /api/v1/admin/app/latest", a.handleAppLatest)
 	admin.HandleFunc("GET /api/v1/admin/app/apk", a.handleAppApk)
+
+	// Объекты (адреса), уведомления сотрудникам, QR по реквизитам,
+	// настройки бота и журнал ошибок.
+	admin.HandleFunc("GET /api/v1/admin/objects", a.handleListObjects)
+	admin.HandleFunc("POST /api/v1/admin/objects", a.handleCreateObject)
+	admin.HandleFunc("GET /api/v1/admin/objects/{id}", a.handleGetObject)
+	admin.HandleFunc("PUT /api/v1/admin/objects/{id}", a.handleUpdateObject)
+	admin.HandleFunc("DELETE /api/v1/admin/objects/{id}", a.handleDeleteObject)
+	admin.HandleFunc("GET /api/v1/admin/objects/{id}/payments", a.handleObjectPayments)
+	admin.HandleFunc("GET /api/v1/admin/objects/{id}/workers", a.handleObjectWorkers)
+	admin.HandleFunc("POST /api/v1/admin/objects/{id}/workers", a.handleAddObjectWorker)
+	admin.HandleFunc("DELETE /api/v1/admin/objects/{id}/workers/{workerId}", a.handleRemoveObjectWorker)
+
+	admin.HandleFunc("GET /api/v1/admin/notify", a.handleNotifyStatus)
+	admin.HandleFunc("POST /api/v1/admin/notify/code", a.handleIssueStaffCode)
+	admin.HandleFunc("PATCH /api/v1/admin/notify/{id}", a.handleUpdateRecipient)
+	admin.HandleFunc("DELETE /api/v1/admin/notify/{id}", a.handleDeleteRecipient)
+
+	admin.HandleFunc("/api/v1/admin/company/qr", a.handleCompanyQR)
+	admin.HandleFunc("/api/v1/admin/bot", a.handleBot)
+	admin.HandleFunc("/api/v1/admin/bot/ai-test", a.handleBotAITest)
+	admin.HandleFunc("/api/v1/admin/errors", a.handleErrors)
 
 	admin.HandleFunc("GET /api/v1/admin/site/works", a.handleListSiteWorks)
 	admin.HandleFunc("POST /api/v1/admin/site/works", a.handleUploadSiteWork)

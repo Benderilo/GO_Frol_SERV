@@ -136,6 +136,13 @@ func migratedColumns() []migratedColumn {
 		// Платежи переехали в cash_ops; колонку добавляем только затем,
 		// чтобы перенести из неё суммы.
 		{"payments", "amount_kop", "INTEGER NOT NULL DEFAULT 0", true},
+		// Объекты: адрес, за которым закреплены клиент, заказ или заявка.
+		{"clients", "object_id", "INTEGER REFERENCES objects(id) ON DELETE SET NULL", false},
+		{"orders", "object_id", "INTEGER REFERENCES objects(id) ON DELETE SET NULL", false},
+		{"orders", "contract_no", "TEXT NOT NULL DEFAULT ''", false},
+		{"orders", "contract_date", "TEXT NOT NULL DEFAULT ''", false},
+		{"requests", "object_id", "INTEGER NOT NULL DEFAULT 0", false},
+		{"max_dialogs", "object_id", "INTEGER NOT NULL DEFAULT 0", false},
 	}
 }
 

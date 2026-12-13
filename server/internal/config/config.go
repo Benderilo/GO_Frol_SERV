@@ -44,10 +44,12 @@ type Config struct {
 	// Пусто — ищется в известных местах; не найден — отправки PDF нет.
 	Chrome string
 
-	AIURL     string
-	AIKey     string // ключ для ollama.com; для своего сервера обычно не нужен
-	AIModel   string
-	AITimeout time.Duration
+	AIURL      string
+	AIKey      string // ключ для ollama.com; для своего сервера обычно не нужен
+	AIModel    string
+	AIProvider string // ollama | zai | openai — кого выбрал администратор
+	ZAIKey     string // ключ z.ai (GLM) — альтернатива своему серверу
+	AITimeout  time.Duration
 }
 
 func Load() (*Config, error) {
@@ -70,11 +72,14 @@ func Load() (*Config, error) {
 		AIURL:           strings.TrimRight(os.Getenv("FROLOV_AI_URL"), "/"),
 		AIKey:           os.Getenv("FROLOV_AI_KEY"),
 		AIModel:         env("FROLOV_AI_MODEL", "gpt-oss:120b"),
+		AIProvider:      env("FROLOV_AI_PROVIDER", "ollama"),
+		ZAIKey:          os.Getenv("FROLOV_ZAI_KEY"),
 		AITimeout:       envDuration("FROLOV_AI_TIMEOUT", 45*time.Second),
 	}
 	cfg.MaxToken = strings.TrimSpace(cfg.MaxToken)
 	cfg.AIURL = strings.TrimSpace(cfg.AIURL)
 	cfg.AIKey = strings.TrimSpace(cfg.AIKey)
+	cfg.ZAIKey = strings.TrimSpace(cfg.ZAIKey)
 
 	secret := os.Getenv("FROLOV_JWT_SECRET")
 	if secret == "" {

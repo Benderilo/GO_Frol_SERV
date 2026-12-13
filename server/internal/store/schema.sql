@@ -52,9 +52,13 @@ CREATE TABLE IF NOT EXISTS clients (
     -- Точка на карте, присланная из MAX: по ней строится маршрут в навигаторе.
     -- 0, 0 — точки нет; адрес текстом живёт отдельно в address.
     lat        REAL    NOT NULL DEFAULT 0,
-    lon        REAL    NOT NULL DEFAULT 0
+    lon        REAL    NOT NULL DEFAULT 0,
+    -- Объект, к которому прикреплён клиент: у одного клиента бывает
+    -- несколько адресов, и оплата/заказ привязаны к конкретному.
+    object_id  INTEGER REFERENCES objects(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_clients_name ON clients(name);
+CREATE INDEX IF NOT EXISTS idx_clients_object ON clients(object_id);
 
 -- Деньги везде в копейках целым числом. Дробное REAL для сумм не годится:
 -- 1999.99 в двоичной дроби не представимо точно, и сумма ста платежей
@@ -75,11 +79,16 @@ CREATE TABLE IF NOT EXISTS orders (
     -- у одного клиента бывает несколько объектов.
     address     TEXT    NOT NULL DEFAULT '',
     lat         REAL    NOT NULL DEFAULT 0,
-    lon         REAL    NOT NULL DEFAULT 0
+    lon         REAL    NOT NULL DEFAULT 0,
+    object_id   INTEGER REFERENCES objects(id) ON DELETE SET NULL,
+    -- Номер и дата договора, на который опирается заказ.
+    contract_no   TEXT NOT NULL DEFAULT '',
+    contract_date TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_client ON orders(client_id);
 CREATE INDEX IF NOT EXISTS idx_orders_closed ON orders(closed_at);
+CREATE INDEX IF NOT EXISTS idx_orders_object ON orders(object_id);
 
 -- Касса: одна книга на все деньги. Оплата по заказу — такой же приход,
 -- как и любой другой, просто со ссылкой на заказ. Держать платежи отдельно
@@ -232,7 +241,9 @@ CREATE TABLE IF NOT EXISTS requests (
     order_id   INTEGER REFERENCES orders(id) ON DELETE SET NULL,
     -- Геопозиция, которой клиент поделился в MAX; 0, 0 — не присылал.
     lat        REAL    NOT NULL DEFAULT 0,
-    lon        REAL    NOT NULL DEFAULT 0
+    lon        REAL    NOT NULL DEFAULT 0,
+    -- Объект, с которым связана заявка (выбран в диалоге с ботом).
+    object_id  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status);
 
@@ -270,7 +281,9 @@ CREATE TABLE IF NOT EXISTS max_dialogs (
     updated_at      TEXT    NOT NULL,
     -- Геопозиция из кнопки «Отправить геопозицию»; 0, 0 — не присылал.
     lat             REAL    NOT NULL DEFAULT 0,
-    lon             REAL    NOT NULL DEFAULT 0
+    lon             REAL    NOT NULL DEFAULT 0,
+    -- Объект, который клиент выбрал в диалоге с ботом.
+    object_id       INTEGER NOT NULL DEFAULT 0
 );
 
 -- Задачи/напоминания: follow-up по клиенту или заказу, со сроком и приоритетом.
@@ -422,4 +435,60 @@ CREATE TABLE IF NOT EXISTS payroll_dates (
     work_month   TEXT PRIMARY KEY,
     advance_date TEXT NOT NULL,
     salary_date  TEXT NOT NULL
+);
+
+-- Объекты (адреса, за которыми закреплены клиенты и заказы). У объекта есть
+-- своя папка в «Файлах» (Объекты / <название>): чертежи, сметы, фото.
+CREATE TABLE IF NOT EXISTS objects (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT    NOT NULL,
+    address    TEXT    NOT NULL DEFAULT '',
+    note       TEXT    NOT NULL DEFAULT '',
+    lat        REAL    NOT NULL DEFAULT 0,
+    lon        REAL    NOT NULL DEFAULT 0,
+    folder_id  INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_objects_name ON objects(name);
+
+-- Кто из сотрудников работает на объекте. Повторная привязка не нужна:
+-- связь либо есть, либо нет.
+CREATE TABLE IF NOT EXISTS object_workers (
+    object_id  INTEGER NOT NULL REFERENCES objects(id) ON DELETE CASCADE,
+    worker_id  INTEGER NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (object_id, worker_id)
+);
+
+-- Сотрудники-получатели уведомлений бота: код входа в MAX и о чём именно
+-- писать. Заявки — новым заявкам, ответы — на ответы клиентов по документам.
+CREATE TABLE IF NOT EXISTS staff_recipients (
+    max_user_id     INTEGER PRIMARY KEY,
+    name            TEXT    NOT NULL DEFAULT '',
+    created_at      TEXT    NOT NULL,
+    notify_requests INTEGER NOT NULL DEFAULT 1,
+    notify_replies  INTEGER NOT NULL DEFAULT 1
+);
+
+-- QR для оплаты по реквизитам: одна строка на всю базу. Хранится готовая
+-- строка 支付 (payload) — её же разбирает приложение в fields.
+CREATE TABLE IF NOT EXISTS company_qr (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    payload    TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
+
+-- Настройки бота MAX: имя, приветствие, стиль ИИ и что бот делает сам.
+CREATE TABLE IF NOT EXISTS bot_settings (
+    id                INTEGER PRIMARY KEY CHECK (id = 1),
+    ai_enabled        INTEGER NOT NULL DEFAULT 1,
+    name              TEXT    NOT NULL DEFAULT 'Олег',
+    greeting          TEXT    NOT NULL DEFAULT '',
+    ai_style          TEXT    NOT NULL DEFAULT '',
+    groups_enabled    INTEGER NOT NULL DEFAULT 1,
+    reminders_enabled INTEGER NOT NULL DEFAULT 1,
+    offer_objects     INTEGER NOT NULL DEFAULT 1,
+    ai_provider       TEXT    NOT NULL DEFAULT '',
+    ai_providers      TEXT    NOT NULL DEFAULT ''
 );
